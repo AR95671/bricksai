@@ -1,0 +1,196 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BricksAI</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;padding:20px;
+  background:#101323;color:white;
+  font-family:Arial,sans-serif;
+}
+.container{max-width:650px;margin:auto}
+h1{color:#70e1ff;text-align:center;font-size:34px}
+.subtitle{text-align:center;color:#aab4d0}
+.panel{
+  background:#1c2340;padding:16px;
+  border-radius:14px;margin:15px 0;
+}
+button,.upload{
+  display:block;width:100%;padding:14px;
+  border:0;border-radius:10px;
+  background:#39c6ed;color:#07121d;
+  font-size:16px;font-weight:bold;
+  margin-top:10px;text-align:center;
+}
+input,textarea{
+  width:100%;padding:12px;margin-top:7px;
+  border-radius:8px;border:1px solid #465174;
+  background:#11182e;color:white;
+}
+canvas{
+  width:100%;background:#080c18;
+  border-radius:10px;margin-top:12px;
+  touch-action:manipulation;
+}
+.status{color:#70e1ff;font-weight:bold}
+.small{color:#aab4d0;font-size:13px}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>BricksAI</h1>
+  <p class="subtitle">Your Bricks n Balls assistant</p>
+
+  <div class="panel">
+    <h3>1. Upload your game screenshot</h3>
+    <label class="upload">
+      Choose Screenshot
+      <input id="file" type="file" accept="image/*" hidden>
+    </label>
+    <canvas id="board"></canvas>
+    <p id="status" class="status">Waiting for screenshot...</p>
+  </div>
+
+  <div class="panel">
+    <h3>2. Calibrate your shot</h3>
+    <p class="small">
+      First tap the ball launcher on the screenshot.
+      Then tap a second point in the direction you want to aim.
+    </p>
+    <p id="calibration">No aim points selected yet.</p>
+    <button id="reset">Reset aim points</button>
+  </div>
+
+  <div class="panel">
+    <h3>3. Level information</h3>
+    <label>Level</label>
+    <input id="level" type="number" placeholder="Enter level">
+    <label>Number of balls</label>
+    <input id="balls" type="number" placeholder="Enter ball count">
+    <label>Notes</label>
+    <textarea id="notes" rows="3" placeholder="Describe the board..."></textarea>
+    <button id="save">Save session</button>
+    <button id="export">Export calibration</button>
+    <p id="result" class="small"></p>
+  </div>
+</div>
+
+<script>
+const file = document.getElementById("file");
+const canvas = document.getElementById("board");
+const ctx = canvas.getContext("2d");
+const statusText = document.getElementById("status");
+const calibration = document.getElementById("calibration");
+
+let screenshot = null;
+let points = [];
+
+file.addEventListener("change", function(event) {
+  const selected = event.target.files[0];
+  if (!selected) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      screenshot = img;
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      drawBoard();
+      statusText.textContent = "Screenshot loaded!";
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(selected);
+});
+
+function drawBoard() {
+  if (!screenshot) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(screenshot, 0, 0);
+  points.forEach((p, i) => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, Math.max(7, canvas.width * .012), 0, Math.PI * 2);
+    ctx.fillStyle = i === 0 ? "#00e5ff" : "#ffcc45";
+    ctx.fill();
+  });
+
+  if (points.length === 2) {
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    ctx.lineTo(points[1].x, points[1].y);
+    ctx.strokeStyle = "#00e5ff";
+    ctx.lineWidth = Math.max(3, canvas.width * .005);
+    ctx.stroke();
+  }
+}
+
+canvas.addEventListener("click", function(event) {
+  if (!screenshot) {
+    statusText.textContent = "Upload a screenshot first.";
+    return;
+  }
+
+  if (points.length >= 2) points = [];
+
+  const rect = canvas.getBoundingClientRect();
+  const x = (event.clientX - rect.left) * canvas.width / rect.width;
+  const y = (event.clientY - rect.top) * canvas.height / rect.height;
+
+  points.push({x, y});
+  drawBoard();
+
+  if (points.length === 1) {
+    calibration.textContent = "Launcher selected. Now tap your aim direction.";
+  } else {
+    const dx = points[1].x - points[0].x;
+    const dy = points[1].y - points[0].y;
+    const angle = Math.atan2(-dy, dx) * 180 / Math.PI;
+    calibration.textContent =
+      "Aim angle: " + angle.toFixed(1) + "°";
+  }
+});
+
+document.getElementById("reset").onclick = function() {
+  points = [];
+  drawBoard();
+  calibration.textContent = "No aim points selected yet.";
+};
+
+document.getElementById("save").onclick = function() {
+  const session = {
+    level: document.getElementById("level").value,
+    balls: document.getElementById("balls").value,
+    notes: document.getElementById("notes").value,
+    aimPoints: points
+  };
+
+  document.getElementById("result").textContent =
+    "Session saved in this page: " + JSON.stringify(session);
+};
+
+document.getElementById("export").onclick = function() {
+  const data = {
+    level: document.getElementById("level").value,
+    balls: document.getElementById("balls").value,
+    aimPoints: points
+  };
+
+  const blob = new Blob(
+    [JSON.stringify(data, null, 2)],
+    {type: "application/json"}
+  );
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "bricksai-calibration.json";
+  link.click();
+  URL.revokeObjectURL(url);
+};
+</script>
+</body>
+</html>
